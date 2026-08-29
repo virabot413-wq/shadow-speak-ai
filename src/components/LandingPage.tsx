@@ -507,7 +507,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     rows={2}
                     value={conditionNotes}
                     onChange={(e) => setConditionNotes(e.target.value)}
-                    placeholder="e.g. ALS speech impairment - prefers direct answers with full boundary refusal options."
+                    placeholder="e.g. Speech difficulties - prefers direct answers with full boundary refusal options."
                     className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-4 py-2.5 text-sm font-semibold text-white placeholder-slate-600 outline-none transition-colors"
                   />
                 </div>

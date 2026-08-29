@@ -178,9 +178,9 @@ app.post("/api/predict-responses", async (req, res) => {
     const targetLanguage = userProfile?.language || 'English';
 
     const profileText = userProfile ? `
-  Patient Name: ${userProfile.name || 'Alex'}
+  User Name: ${userProfile.name || 'Alex'}
   Target Language: ${targetLanguage}
-  Condition Context: ALS / Speech impaired.
+  Communication Context: Person with speech difficulties; communicates using supportive conversation tools.
   Caregiver / Listener Context: ${userProfile.caregiverContext || 'Family member or friend'}
   Preferred Tone: ${userProfile.tone || 'Warm & Natural'}
   Key Relationships: ${userProfile.relationships || 'Family, healthcare providers, friends'}
@@ -188,9 +188,9 @@ app.post("/api/predict-responses", async (req, res) => {
   ${userProfile.communicationStyleSummary ? `Communication Style Profile: ${userProfile.communicationStyleSummary}` : ''}
   ${userProfile.communicationStyleTraits && userProfile.communicationStyleTraits.length > 0 ? `Communication Style Traits: ${userProfile.communicationStyleTraits.join(', ')}` : ''}
   ` : `
-  Patient Name: Alex
+  User Name: Alex
   Target Language: English
-  Condition Context: ALS / Speech impaired.
+  Communication Context: Person with speech difficulties; communicates using supportive conversation tools.
   Caregiver / Listener Context: Family member or friend
   Preferred Tone: Warm & Natural
   Key Relationships: Family, healthcare providers, friends`;
@@ -358,14 +358,14 @@ app.post("/api/expand-response", async (req, res) => {
     const isEnergy = /\b(tired|rest|energy|sleep|exhausted|quiet|break|nap|pain|lie down|relax|hungry)\b|आराम|थक|नींद|एनर्जी|रेस्ट|विश्राम|शांति/i.test(`${responseText} ${tag}`);
 
     const profileText = userProfile ? `
-Patient Name: ${userProfile.name || 'Alex'}
+User Name: ${userProfile.name || 'Alex'}
 Target Language: ${targetLanguage}
 Tone: ${userProfile.tone || 'Warm, natural'}
 ${userProfile.communicationStyleSummary ? `Communication Style Profile: ${userProfile.communicationStyleSummary}` : ''}
 ${userProfile.communicationStyleTraits && userProfile.communicationStyleTraits.length > 0 ? `Style Personality Traits: ${userProfile.communicationStyleTraits.join(', ')}` : ''}
-` : 'Patient: Alex, ALS patient with clear cognition.';
+` : 'User: Alex, a person with speech difficulties and clear cognition.';
 
-    const expandPrompt = `You are the AAC response expansion engine for "Shadow Speak AI", empowering a person with ALS/speech impairment to communicate with speed, depth, and full autonomy.
+    const expandPrompt = `You are the AAC response expansion engine for "Shadow Speak AI", empowering a person with speech difficulties to communicate with speed, depth, and full autonomy.
 
 CONVERSATION CONTEXT (Question or incoming dialogue from listener):
 "${transcript || 'General conversation'}"

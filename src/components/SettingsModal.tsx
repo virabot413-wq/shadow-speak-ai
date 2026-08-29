@@ -1158,7 +1158,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) =>
                     setLocalProfile({ ...localProfile, conditionNotes: e.target.value })
                   }
-                  placeholder="e.g. ALS speech impairment - clear cognition, communicates with AAC"
+                  placeholder="e.g. Speech difficulties - clear cognition, communicates with AAC"
                   id="profile-condition-input"
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-100 focus:outline-none focus:border-cyan-500"
                 />

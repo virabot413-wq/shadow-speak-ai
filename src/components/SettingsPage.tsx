@@ -1361,7 +1361,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             setLocalProfile((prev) => ({ ...prev, conditionNotes: e.target.value }))
                           }
                           rows={2}
-                          placeholder="e.g. ALS speech impairment, clear cognition"
+                          placeholder="e.g. Speech difficulties, clear cognition"
                           className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs sm:text-sm text-slate-100 focus:outline-none focus:border-cyan-400 resize-none"
                         />
                       </div>
