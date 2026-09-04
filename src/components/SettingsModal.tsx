@@ -886,7 +886,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </button>
                     </div>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Obtain your Gemini API key from Google AI Studio.
+                      Obtain your Gemini API key from Google's Gemini developer documentation.
                     </p>
                   </div>
                 </div>

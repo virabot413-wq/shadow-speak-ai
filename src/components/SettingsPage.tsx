@@ -927,7 +927,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             Gemini API Key
                           </span>
                           <span className="text-xs text-slate-400 block leading-relaxed">
-                            Enter your Google AI Studio API key for direct browser generation (bypasses server)
+                            Enter your Gemini API key for direct browser generation (bypasses server)
                           </span>
                         </div>
                         <div className="w-full sm:w-[380px] md:w-[440px] p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2 shrink-0">
