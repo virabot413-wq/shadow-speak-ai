@@ -10,8 +10,7 @@ ShadowSpeak AI is a real-time augmentative and alternative communication (AAC) a
 - Quick needs for common requests such as hydration, rest, and comfort
 - Voice output through Web Speech or ElevenLabs
 - English, Hindi, and Hinglish response support
-- Communication-style questionnaire and saved user profiles
-- Optional eye-gaze-friendly selection mode
+- Communication-style questionnaire and saved user profile
 - Conversation history stored locally per profile
 
 ## Requirements
