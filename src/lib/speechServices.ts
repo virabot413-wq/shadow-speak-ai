@@ -286,6 +286,15 @@ export class SpeechRecognitionService {
       rec.lang = language;
 
       rec.onstart = () => {
+        if (!this.shouldBeListening) {
+          try {
+            rec.stop();
+          } catch (e) {}
+          this.isListening = false;
+          this.callbacks.onStatusChange?.(false);
+          return;
+        }
+
         this.isListening = true;
         this.retryCount = 0;
         this.callbacks.onStatusChange?.(true);

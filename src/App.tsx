@@ -461,6 +461,7 @@ export default function App() {
       setAsrStatusMessage(errMsg);
     };
 
+    SpeechRecognitionService.stop();
     SpeechRecognitionService.initialize(
       {
         onInterim: handleInterim,
@@ -477,10 +478,6 @@ export default function App() {
       },
       SpeechRecognitionService.getRecognitionLanguage(userProfile.language)
     );
-
-    if (isListening) {
-      SpeechRecognitionService.start();
-    }
 
     return () => {
       if (speechDebounceTimerRef.current) clearTimeout(speechDebounceTimerRef.current);
@@ -506,6 +503,8 @@ export default function App() {
 
   // Restart / Reconnect microphone
   const handleResetMic = () => {
+    if (!isListening) return;
+
     setAsrStatusMessage('Reconnecting microphone...');
     SpeechRecognitionService.stop();
     setTimeout(() => {
