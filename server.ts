@@ -178,15 +178,13 @@ app.post("/api/predict-responses", async (req, res) => {
     const targetLanguage = userProfile?.language || 'English';
 
     const profileText = userProfile ? `
-  User Name: ${userProfile.name || 'Alex'}
+  You are and an assistant for User Name: ${userProfile.name || 'Alex'}
   Target Language: ${targetLanguage}
-  Communication Context: Person with speech difficulties; communicates using supportive conversation tools.
+  Communication Context: Person with speech difficulties and has mobility issues; communicates using supportive conversation tools.
   Caregiver / Listener Context: ${userProfile.caregiverContext || 'Family member or friend'}
   Preferred Tone: ${userProfile.tone || 'Warm & Natural'}
   Key Relationships: ${userProfile.relationships || 'Family, healthcare providers, friends'}
-  ${userProfile.conditionNotes ? `Condition Notes: ${userProfile.conditionNotes}` : ''}
-  ${userProfile.communicationStyleSummary ? `Communication Style Profile: ${userProfile.communicationStyleSummary}` : ''}
-  ${userProfile.communicationStyleTraits && userProfile.communicationStyleTraits.length > 0 ? `Communication Style Traits: ${userProfile.communicationStyleTraits.join(', ')}` : ''}
+  ${userProfile.conditionNotes ? `communication Notes: ${userProfile.conditionNotes}` : ''}
   ` : `
   User Name: Alex
   Target Language: English
@@ -223,7 +221,7 @@ Each option must be deeply relevant to the incoming dialogue and contextually aw
 Requirements:
 1. Include at least 1 explicit negative/refusal.
 2. Mix Affirmation, Refusal, Alternative, Question, and Energy/Rest where relevant.
-3. Each text must be 8-14 words; each tag must be under 3 words.
+3. Each text must be 1-14 words; respect Preferred tone and communication Notes. each tag must be under 3 words.
 4. Do not generate details in this call. Details are fetched separately when the user opens a response.
 
 Return only valid JSON: {"responses":[{"id":"p1","text":"...","tag":"..."}]}`;
@@ -244,7 +242,7 @@ Return only valid JSON: {"responses":[{"id":"p1","text":"...","tag":"..."}]}`;
         }
       } else {
         try {
-          const systemMsg = `You are the AAC prediction engine for "Shadow Speak AI". Output strictly valid JSON object matching this schema:
+          const systemMsg = `You are the AAC prediction engine for "Shadow Speak AI". You will be generating responses on behalf of user which user will choose from to speak. Output strictly valid JSON object matching this schema:
 {
   "responses": [
     { "id": "p1", "text": "Exact short sentence to speak", "tag": "Short Label" }

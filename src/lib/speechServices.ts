@@ -65,6 +65,9 @@ export class SpeechSynthesisService {
     onError?: (err: any) => void
   ): Promise<void> {
     return new Promise(async (resolve, reject) => {
+      // Pause ambient microphone while TTS is playing so ASR does not hear its own output.
+      SpeechRecognitionService.pauseForSpeech();
+
       // Stop any active audio / speech
       this.stop();
 
@@ -99,11 +102,13 @@ export class SpeechSynthesisService {
           this.audioObj.volume = config.volume;
 
           this.audioObj.onended = () => {
+            SpeechRecognitionService.resumeAfterSpeech();
             onEnd?.();
             resolve();
           };
 
           this.audioObj.onerror = (e) => {
+            SpeechRecognitionService.resumeAfterSpeech();
             onError?.(e);
             // Fallback to Web Speech if audio playback fails
             this.speakWebSpeech(text, config, onStart, onEnd, onError)
@@ -182,18 +187,21 @@ export class SpeechSynthesisService {
 
       utterance.onend = () => {
         if (timeoutId) clearTimeout(timeoutId);
+        SpeechRecognitionService.resumeAfterSpeech();
         onEnd?.();
         resolve();
       };
 
       utterance.onerror = (e) => {
         if (timeoutId) clearTimeout(timeoutId);
+        SpeechRecognitionService.resumeAfterSpeech();
         onError?.(e);
         resolve();
       };
 
       // Fallback timeout in case onstart/onend events are swallowed by browser
       timeoutId = setTimeout(() => {
+        SpeechRecognitionService.resumeAfterSpeech();
         onEnd?.();
         resolve();
       }, Math.max(3000, text.length * 150));
@@ -236,6 +244,7 @@ export class SpeechRecognitionService {
   private static currentLanguage: string = 'en-US';
   private static isSupported: boolean | null = null;
   private static retryCount: number = 0;
+  private static shouldResumeAfterSpeech: boolean = false;
 
   static checkSupport(): boolean {
     if (this.isSupported !== null) return this.isSupported;
@@ -387,6 +396,33 @@ export class SpeechRecognitionService {
     }
   }
 
+  static pauseForSpeech(): boolean {
+    if (!this.shouldBeListening) return false;
+
+    this.shouldResumeAfterSpeech = true;
+    this.shouldBeListening = false;
+    this.isListening = false;
+
+    if (this.recognition) {
+      try {
+        this.recognition.stop();
+      } catch (e) {
+        console.warn('Recognition stop during TTS exception:', e);
+      }
+    }
+
+    this.callbacks.onStatusChange?.(false, 'Speech output is playing');
+    return true;
+  }
+
+  static resumeAfterSpeech() {
+    if (!this.shouldResumeAfterSpeech) return;
+
+    this.shouldResumeAfterSpeech = false;
+    this.shouldBeListening = true;
+    this.start(this.callbacks, this.currentLanguage);
+  }
+
   static start(callbacks?: SpeechRecognitionCallbacks, language?: string) {
     if (callbacks) this.callbacks = callbacks;
     if (language) this.currentLanguage = language;
@@ -422,6 +458,7 @@ export class SpeechRecognitionService {
   }
 
   static stop() {
+    this.shouldResumeAfterSpeech = false;
     this.shouldBeListening = false;
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);

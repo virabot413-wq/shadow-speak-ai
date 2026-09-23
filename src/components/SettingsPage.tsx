@@ -1344,11 +1344,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       </div>
                     </div>
 
-                    {/* Row 6: Clinical Notes */}
+                    {/* Row 6: Speech / Voice Preferences */}
                     <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-6">
                       <div className="space-y-1.5 max-w-md">
                         <span className="font-bold text-sm text-slate-100 block">
-                          Condition & Clinical Notes
+                          Speech & Voice Preferences (Notes for AI Engine)
                         </span>
                         <span className="text-xs text-slate-400 block leading-relaxed">
                           Guidance on speech impairment, preferences, or cognitive details
