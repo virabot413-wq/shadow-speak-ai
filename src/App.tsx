@@ -337,6 +337,20 @@ export default function App() {
     }
   }, [userProfile]);
 
+  const handleSaveUserProfile = useCallback((updatedProf: UserProfile) => {
+    setUserProfile(updatedProf);
+    setProfiles((prev) => {
+      const currentName = userProfile.name;
+      const idx = prev.findIndex((p) => p.name === currentName || p.name === updatedProf.name);
+      if (idx !== -1) {
+        const next = [...prev];
+        next[idx] = updatedProf;
+        return next;
+      }
+      return [updatedProf, ...prev];
+    });
+  }, [userProfile.name]);
+
   // Profile Action Handlers
   const handleSelectProfile = (selectedProf: UserProfile) => {
     setUserProfile(selectedProf);
@@ -610,23 +624,12 @@ export default function App() {
   }, [responses, readyText, voiceConfig]);
 
   const handleSaveProfileWithStyle = (updatedProf: UserProfile) => {
-    setUserProfile(updatedProf);
+    handleSaveUserProfile(updatedProf);
     try {
       localStorage.setItem('shadow_speak_user_profile', JSON.stringify(updatedProf));
     } catch (e) {
       console.error(e);
     }
-
-    setProfiles((prev) => {
-      const idx = prev.findIndex((p) => p.name === updatedProf.name);
-      if (idx !== -1) {
-        const next = [...prev];
-        next[idx] = updatedProf;
-        return next;
-      }
-      return [...prev, updatedProf];
-    });
-
   };
 
   const isElevenLabsActive =
@@ -653,7 +656,7 @@ export default function App() {
         voiceConfig={voiceConfig}
         onSaveVoiceConfig={setVoiceConfig}
         userProfile={userProfile}
-        onSaveUserProfile={setUserProfile}
+        onSaveUserProfile={handleSaveUserProfile}
         aiModelConfig={aiModelConfig}
         onSaveAIModelConfig={setAiModelConfig}
         isEyeGazeMode={isEyeGazeMode}
