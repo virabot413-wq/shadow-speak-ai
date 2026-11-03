@@ -17,6 +17,13 @@ export interface PredictedResponse {
   details?: string;
 }
 
+// A member's saved topic; phrases are fetched/refreshed on open and not persisted.
+export interface TopicItem {
+  id: string;
+  title: string;
+  phrases: PredictedResponse[];
+}
+
 export interface QuickNeed {
   id: string;
   label: string;
@@ -61,9 +68,11 @@ export interface SimulatedScenario {
 }
 
 export interface AIModelConfig {
-  provider: 'gemini' | 'groq';
+  provider: 'gemini' | 'groq' | 'ollama';
   modelId: string;
   groqApiKey: string;
   geminiApiKey: string;
+  // Local Ollama server base URL (e.g. http://localhost:11434); optional, has a sane default
+  ollamaBaseUrl?: string;
 }
 

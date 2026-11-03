@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { VoiceEngineConfig, UserProfile, ElevenLabsVoice, AIModelConfig } from '../types';
 import { SpeechSynthesisService } from '../lib/speechServices';
-import { shouldBypassServer, predictResponsesDirectly } from '../lib/clientAiService';
+import { shouldBypassServer, predictResponsesDirectly, fetchOllamaModels, DEFAULT_OLLAMA_BASE_URL } from '../lib/clientAiService';
 
 interface SettingsPageProps {
   onBack: () => void;
@@ -60,6 +60,14 @@ const DEFAULT_GROQ_MODELS = [
   'mixtral-8x7b-32768',
 ];
 
+// Fallback list used only if a local Ollama server cannot be reached at runtime.
+const DEFAULT_OLLAMA_MODELS = [
+  'llama3.2',
+  'llama3.1',
+  'qwen2.5',
+  'gemma2',
+];
+
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   onBack,
   voiceConfig,
@@ -90,6 +98,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [availableGeminiModels, setAvailableGeminiModels] = useState<string[]>(DEFAULT_GEMINI_MODELS);
   const [availableGroqModels, setAvailableGroqModels] = useState<string[]>(DEFAULT_GROQ_MODELS);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
+  const [availableOllamaModels, setAvailableOllamaModels] = useState<string[]>([]);
+  const [isLoadingOllamaModels, setIsLoadingOllamaModels] = useState(false);
+  const [ollamaStatusMsg, setOllamaStatusMsg] = useState<string>('');
   const [hasSaved, setHasSaved] = useState(false);
   const [historyClearedMsg, setHistoryClearedMsg] = useState(false);
 
@@ -217,6 +228,40 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setIsLoadingModels(false);
     }
   };
+
+  const loadOllamaModels = async (baseUrl?: string) => {
+    const b = baseUrl || localAIConfig.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL;
+    setIsLoadingOllamaModels(true);
+    setOllamaStatusMsg('');
+    try {
+      const result = await fetchOllamaModels(b);
+      const models = result.models && result.models.length ? result.models : DEFAULT_OLLAMA_MODELS;
+      setAvailableOllamaModels(models);
+      setLocalAIConfig((prev) => ({
+        ...prev,
+        ollamaBaseUrl: b,
+        // auto-pick a model only if the current one isn't already a valid Ollama model
+        modelId: models.includes(prev.modelId) ? prev.modelId : models[0],
+      }));
+      setOllamaStatusMsg(
+        result.ok
+          ? `Connected to ${b} — ${models.length} model${models.length === 1 ? '' : 's'} available`
+          : `⚠ ${result.error || 'Could not reach Ollama'}`
+      );
+    } catch (err: any) {
+      setOllamaStatusMsg(`⚠ ${err?.message || 'Failed to load Ollama models'}`);
+      setAvailableOllamaModels(DEFAULT_OLLAMA_MODELS);
+    } finally {
+      setIsLoadingOllamaModels(false);
+    }
+  };
+
+  useEffect(() => {
+    if (localAIConfig.provider === 'ollama') {
+      loadOllamaModels();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localAIConfig.provider]);
 
   useEffect(() => {
     if (localAIConfig.provider === 'groq' && localAIConfig.groqApiKey) {
@@ -803,7 +848,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       AI intelligence provider connected
                     </span>
                     <span className="text-xs text-slate-400 block">
-                      Active engine: {localAIConfig.provider === 'gemini' ? 'Google Gemini 2.5 Flash' : 'Groq LPU (Llama 3.3 70B)'}
+                      Active engine: {localAIConfig.provider === 'gemini' ? 'Google Gemini' : localAIConfig.provider === 'groq' ? 'Groq LPU (Llama 3.3 70B)' : `Ollama · ${localAIConfig.modelId || 'default'}`}
                     </span>
                   </div>
                 </div>
@@ -867,6 +912,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                           <Zap className="w-4 h-4" />
                           <span>Groq Cloud</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLocalAIConfig((prev) => ({
+                              ...prev,
+                              provider: 'ollama',
+                              ollamaBaseUrl: prev.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL,
+                              modelId:
+                                prev.modelId && !prev.modelId.includes('gemini') && !prev.modelId.includes('llama-')
+                                  ? prev.modelId
+                                  : 'llama3.2',
+                            }))
+                          }
+                          id="select-provider-ollama"
+                          className={`flex-1 px-4 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-2 ${
+                            localAIConfig.provider === 'ollama'
+                              ? 'bg-emerald-600 text-white border-emerald-400 shadow-md'
+                              : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <Cpu className="w-4 h-4" />
+                          <span>Ollama (Local)</span>
+                        </button>
                       </div>
                     </div>
 
@@ -884,7 +952,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
                           <span>Architecture</span>
                           <span className="text-emerald-400">
-                            {isLoadingModels ? 'Loading models...' : 'High Precision'}
+                            {isLoadingModels ? 'Loading models...' : isLoadingOllamaModels ? 'Loading Ollama...' : 'High Precision'}
                           </span>
                         </div>
                         {localAIConfig.provider === 'gemini' ? (
@@ -901,6 +969,34 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               </option>
                             ))}
                           </select>
+                        ) : localAIConfig.provider === 'ollama' ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2">
+                              <select
+                                value={localAIConfig.modelId}
+                                onChange={(e) =>
+                                  setLocalAIConfig((prev) => ({ ...prev, modelId: e.target.value }))
+                                }
+                                className="flex-1 bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs sm:text-sm text-slate-100 font-medium focus:outline-none focus:border-emerald-400"
+                              >
+                                {(availableOllamaModels.length ? availableOllamaModels : DEFAULT_OLLAMA_MODELS).map((model) => (
+                                  <option key={model} value={model}>
+                                    {model}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => loadOllamaModels()}
+                                disabled={isLoadingOllamaModels}
+                                id="ollama-refresh-models-btn"
+                                title="Refresh model list from my local Ollama server"
+                                className="px-3 py-2.5 rounded-xl bg-emerald-700/80 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center border border-emerald-600 disabled:opacity-50"
+                              >
+                                <RefreshCw className={`w-4 h-4 ${isLoadingOllamaModels ? 'animate-spin' : ''}`} />
+                              </button>
+                            </div>
+                          </div>
                         ) : (
                           <select
                             value={localAIConfig.modelId}
@@ -991,6 +1087,59 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               {showGroqKey ? 'Hide' : 'Show'}
                             </button>
                           </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Row 3b (Ollama only): Base URL, refresh, and model picker */}
+                    {localAIConfig.provider === 'ollama' && (
+                      <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                        <div className="space-y-1.5 max-w-md">
+                          <span className="font-bold text-sm text-slate-100 block">
+                            Local Ollama Server
+                          </span>
+                          <span className="text-xs text-slate-400 block leading-relaxed">
+                            Ollama needs no API key. Pull a model with{' '}
+                            <span className="font-mono text-emerald-300">ollama pull &lt;name&gt;</span>{' '}
+                            and it will appear in the picker above automatically.
+                          </span>
+                        </div>
+                        <div className="w-full sm:w-[380px] md:w-[440px] p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2 shrink-0">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={localAIConfig.ollamaBaseUrl || ''}
+                              onChange={(e) =>
+                                setLocalAIConfig((prev) => ({ ...prev, ollamaBaseUrl: e.target.value }))
+                              }
+                              placeholder="http://localhost:11434"
+                              id="ollama-base-url-input"
+                              className="flex-1 bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-400"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => loadOllamaModels(localAIConfig.ollamaBaseUrl)}
+                              disabled={isLoadingOllamaModels || !localAIConfig.ollamaBaseUrl}
+                              id="ollama-refresh-base-btn"
+                              className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs flex items-center gap-1.5 border border-emerald-600 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingOllamaModels ? 'animate-spin' : ''}`} />
+                              <span>{isLoadingOllamaModels ? '...' : 'Refresh'}</span>
+                            </button>
+                          </div>
+                          {ollamaStatusMsg && (
+                            <span
+                              className={`text-[11px] font-medium ${
+                                ollamaStatusMsg.startsWith('⚠') ? 'text-amber-400' : 'text-emerald-400'
+                              }`}
+                            >
+                              {ollamaStatusMsg}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-slate-500">
+                            {availableOllamaModels.length} model
+                            {availableOllamaModels.length === 1 ? '' : 's'} listed · runs on this machine, private & free
+                          </span>
                         </div>
                       </div>
                     )}

@@ -18,6 +18,32 @@ function mapGeminiModel(modelId: string): string {
   return modelId || 'gemini-2.5-flash';
 }
 
+// Local Ollama defaults
+export const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434';
+const DEFAULT_OLLAMA_MODELS = ['llama3.2', 'llama3.1', 'qwen2.5', 'gemma2'];
+
+// Fetch the list of models available on a local Ollama server. Routed through our
+// own /api/ollama/models proxy so the browser never needs CORS headers from Ollama's port.
+export async function fetchOllamaModels(
+  baseUrl?: string
+): Promise<{ models: string[]; ok: boolean; error?: string; url: string }> {
+  const base = (baseUrl || DEFAULT_OLLAMA_BASE_URL).trim() || DEFAULT_OLLAMA_BASE_URL;
+  try {
+    const res = await fetch(`/api/ollama/models?url=${encodeURIComponent(base)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) {
+      const models = (Array.isArray(data.models) ? data.models.filter(Boolean) : []) as string[];
+      return { models, ok: false, error: data.error || `Ollama list failed (${res.status})`, url: base };
+    }
+    const models: string[] = (Array.isArray(data.models) ? data.models : [])
+      .map((m: any) => (typeof m === 'string' ? m : m?.name))
+      .filter((x: any) => Boolean(x));
+    return { models: models.length ? models : DEFAULT_OLLAMA_MODELS, ok: true, url: base };
+  } catch (err: any) {
+    return { models: DEFAULT_OLLAMA_MODELS, ok: false, error: err?.message || 'Failed to reach Ollama', url: base };
+  }
+}
+
 export function extractJsonFromText(rawText: string): any {
   if (!rawText || !rawText.trim()) throw new Error('Empty response from AI engine');
 

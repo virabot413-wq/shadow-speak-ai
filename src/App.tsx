@@ -8,6 +8,7 @@ import { SettingsPage } from './components/SettingsPage';
 import { DetailsModal } from './components/DetailsModal';
 import { LandingPage } from './components/LandingPage';
 import { CommunicationStylePage } from './components/CommunicationStylePage';
+import { FamilyView } from './components/FamilyView';
 import { UserProfile, PredictedResponse, QuickNeed, VoiceEngineConfig, AIModelConfig, TranscriptEntry } from './types';
 import { SpeechSynthesisService, SpeechRecognitionService } from './lib/speechServices';
 import {
@@ -96,8 +97,8 @@ const DEFAULT_AI_MODEL_CONFIG: AIModelConfig = {
 };
 
 export default function App() {
-  // Navigation View State ('landing' | 'dashboard' | 'settings' | 'style-questionnaire')
-  const [currentView, setCurrentView] = useState<'landing' | 'dashboard' | 'settings' | 'style-questionnaire'>('landing');
+  // Navigation View State ('landing' | 'dashboard' | 'settings' | 'style-questionnaire' | 'family')
+  const [currentView, setCurrentView] = useState<'landing' | 'dashboard' | 'settings' | 'style-questionnaire' | 'family'>('landing');
 
   // Profiles List Persistence
   const [profiles, setProfiles] = useState<UserProfile[]>(() => {
@@ -365,6 +366,40 @@ export default function App() {
 
   const handleDeleteProfile = (profName: string) => {
     setProfiles((prev) => prev.filter((p) => p.name !== profName));
+  };
+
+  // Family View handlers: family members reuse the existing UserProfile list.
+  // Creating a member prepends to profiles, makes it active, and stays on 'family'.
+  const handleAddFamilyMember = (name: string, relation: string) => {
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
+
+    const relationLabel = relation && relation !== 'Other' ? relation : 'Family Member';
+    const newProf: UserProfile = {
+      ...DEFAULT_USER_PROFILE,
+      name: trimmedName,
+      caregiverContext: `${relationLabel} — ${DEFAULT_USER_PROFILE.caregiverContext}`,
+    };
+
+    setProfiles((prev) => {
+      // Avoid duplicate names — refresh any existing member with the same name instead.
+      const existingIdx = prev.findIndex((p) => p.name === trimmedName);
+      if (existingIdx !== -1) {
+        const next = [...prev];
+        next[existingIdx] = newProf;
+        return next;
+      }
+      return [newProf, ...prev];
+    });
+    setUserProfile(newProf);
+    // Stay on the Family View rather than jumping to the dashboard.
+    setCurrentView('family');
+  };
+
+  // Selecting a family member keeps us on the Family View (unlike handleSelectProfile).
+  const handleSelectFamilyMember = (selectedProf: UserProfile) => {
+    setUserProfile(selectedProf);
+    setCurrentView('family');
   };
 
   useEffect(() => {
@@ -677,6 +712,20 @@ export default function App() {
     );
   }
 
+  if (currentView === 'family') {
+    return (
+      <FamilyView
+        onBack={() => setCurrentView('dashboard')}
+        profiles={profiles}
+        activeProfile={userProfile}
+        voiceConfig={voiceConfig}
+        aiModelConfig={aiModelConfig}
+        onAddFamilyMember={handleAddFamilyMember}
+        onSelectProfile={handleSelectFamilyMember}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex flex-col justify-between selection:bg-cyan-500 selection:text-slate-950">
       {/* Top Navigation Header */}
@@ -688,6 +737,7 @@ export default function App() {
         activeProfileName={userProfile.name}
         onOpenLanding={() => setCurrentView('landing')}
         onOpenStyleAssessment={() => setCurrentView('style-questionnaire')}
+        onOpenFamily={() => setCurrentView('family')}
       />
 
       {/* Main Content Area */}

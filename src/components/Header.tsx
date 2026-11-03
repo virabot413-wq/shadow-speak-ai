@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mic, MicOff, Settings, Volume2, Sparkles, SlidersHorizontal, Speech, User } from 'lucide-react';
+import { Mic, MicOff, Settings, Volume2, Sparkles, SlidersHorizontal, Speech, User, Users } from 'lucide-react';
 import { VoiceEngineConfig } from '../types';
 
 interface HeaderProps {
@@ -10,6 +10,7 @@ interface HeaderProps {
   activeProfileName?: string;
   onOpenLanding?: () => void;
   onOpenStyleAssessment?: () => void;
+  onOpenFamily?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -20,6 +21,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeProfileName,
   onOpenLanding,
   onOpenStyleAssessment,
+  onOpenFamily,
 }) => {
   const isElevenLabs = voiceConfig.engine === 'elevenlabs' && (voiceConfig.elevenLabsApiKey || process.env.ELEVENLABS_API_KEY);
 
@@ -101,6 +103,18 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <User className="w-3.5 h-3.5 text-cyan-400" />
             <span className="hidden sm:inline">{activeProfileName || 'Profiles'}</span>
+          </button>
+        )}
+
+        {onOpenFamily && (
+          <button
+            onClick={onOpenFamily}
+            id="open-family-btn"
+            className="flex items-center gap-1.5 text-xs font-extrabold bg-gradient-to-r from-emerald-950 to-teal-950 hover:from-emerald-900 hover:to-teal-900 text-emerald-300 border border-emerald-800/80 px-3 py-1.5 rounded-lg transition-all shadow-sm"
+            title="Open the Family View (family member topics)"
+          >
+            <Users className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden sm:inline">Family</span>
           </button>
         )}
 
