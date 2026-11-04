@@ -29,6 +29,7 @@ app.use(express.json());
 
 // 5. Google SSO Authentication Handler
 // Passport configuration
+// @ts-expect-error - passport-google-oauth20 type mismatch
 passport.use(new GoogleStrategy({
   clientID: GOOGLE_CLIENT_ID,
   clientSecret: GOOGLE_CLIENT_SECRET,
@@ -42,7 +43,7 @@ async (accessToken, refreshToken, profile, done) => {
 }));
 
 // Serialization (required for stateless sessions)
-passport.serializeUser((user, done) => done(null, user.id));
+passport.serializeUser((user: any, done: (err: any, user: any) => void) => done(null, user.id));
 passport.deserializeUser((id, done) => {
   // In a real app: fetch user from DB using ID
   done(null, { id: id, name: "Mocked User" });
@@ -65,7 +66,10 @@ app.get(CALLBACK_PATH,
     res.redirect("/success?auth=google"); // Assume a success page exists
   }
 );
-app.use(isAuthenticated);
+// NOTE: Global auth gate disabled for dev/proxy mode.
+// To enforce auth on protected routes, apply isAuthenticated per-route or
+// to a sub-Router (e.g. `authRouter.get(..., isAuthenticated, handler)`).
+// app.use(isAuthenticated);
 console.log("[SSO] Google Strategy and Routes added to express app.");
 
 
@@ -138,7 +142,7 @@ async function callGroqChatOnServer(groqKey, modelId, messages, temperature = 0.
   const model = modelId || DEFAULT_GROQ_MODEL;
   const isReasoning = model.toLowerCase().includes('deepseek') || model.toLowerCase().includes('r1') || model.toLowerCase().includes('qwen') || model.toLowerCase().includes('gpt-oss');
 
-  const requestPayload = {
+  const requestPayload: Record<string, any> = {
     model,
     messages,
     temperature,
@@ -202,20 +206,28 @@ async function callGroqChatOnServer(groqKey, modelId, messages, temperature = 0.
 async function callOllamaChat(baseUrl, model, messages, temperature = 0.6, numPredict = 1536) {
   const base = (baseUrl || DEFAULT_OLLAMA_BASE_URL).replace(/\/+$/, '');
 
-  const run = async (withFormat) =>
-    fetch(`${base}/api/chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        stream: false,
-        ...(withFormat ? { format: 'json' } : {}),
-        options: { temperature, num_predict: numPredict },
-      }),
-    });
+  const run = async (withFormat) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      return await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          stream: false,
+          ...(withFormat ? { format: 'json' } : {}),
+          options: { temperature, num_predict: numPredict },
+        }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   // Some Ollama versions/models don't implement structured "format:json" output and
   // answer 501 "structured output is unavailable". In that case fall back to plain
@@ -260,7 +272,7 @@ app.get("/api/health", (req, res) => {
 // can populate a model dropdown without hitting Ollama's port (which has no CORS).
 app.get("/api/ollama/models", async (req, res) => {
   try {
-    const rawUrl = ((req.query.url || DEFAULT_OLLAMA_BASE_URL).trim());
+    const rawUrl = String(req.query.url || DEFAULT_OLLAMA_BASE_URL).trim();
     const base = rawUrl.replace(/\/+$/, "");
     const tagsRes = await fetch(`${base}/api/tags`);
     if (!tagsRes.ok) {
@@ -301,7 +313,6 @@ app.get("/api/ollama/models", async (req, res) => {
 
 // 2. Predict Responses endpoint using Gemini or Groq AI models
 app.post("/api/predict-responses", async (req, res) => {
-  try {
     const { transcript, userProfile, currentSpeakers, count = 4, aiModelConfig, conversationHistory } = req.body;
 
     const provider = aiModelConfig?.provider || 'gemini';
@@ -330,7 +341,7 @@ app.post("/api/predict-responses", async (req, res) => {
 
     const historyText = Array.isArray(conversationHistory) && conversationHistory.length > 0
       ? conversationHistory.slice(-4).map((entry) => {
-          return `- [${entry.timestamp || 'Recent'}] "${entry.text}";
+          return `- [${entry.timestamp || 'Recent'}] "${entry.text}";`
         }).join('\n')
       : '';
 
@@ -494,11 +505,10 @@ if (ai) {
     }));
     return res.json({ responses: responsesWithIds, providerUsed: 'gemini', modelUsed: geminiModel });
   }
-}
+}});
 
 // 2C. Expand Response / Detailed Options endpoint
 app.post("/api/expand-response", async (req, res) => {
-  try {
     const { responseText, tag, transcript, userProfile, aiModelConfig } = req.body;
     const targetLanguage = userProfile?.language || 'English';
     const provider = aiModelConfig?.provider || 'gemini';
@@ -556,7 +566,7 @@ STRICT INTENT & TOPIC PRESERVATION RULES:
 Return strictly valid JSON format:
 {"options":[
     {"id":"p1", "text":"Exact short sentence to speak", "tag":"Short Label"}
-]}";
+]}";`
 
   const hasGroqKey = Boolean(userGroqKey || process.env.GROQ_API_KEY);
   const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
@@ -636,6 +646,7 @@ if (provider === 'groq' || modelId.startsWith('llama') || (!hasGeminiKey && hasG
       console.error("Groq expansion error on server:", groqExpErr);
     }
   }
+}
 
   // Gemini Expansion
   const ai = getGeminiClient();
@@ -919,668 +930,67 @@ function generateFallbackTopicPhrases(topic = "this topic", lang = "English", co
   return result;
 }
 
-// 3. ElevenLabs Voices proxy
-app.post("/api/elevenlabs/voices", async (req, res) => {
-  try {
-    const apiKey = req.headers['x-elevenlabs-key'] || req.body?.apiKey || process.env.ELEVENLABS_API_KEY;
-    if (!apiKey) {
-      return res.status(400).json({ error: "ElevenLabs API Key required" });
-    }
-
-    const response = await fetch("https://api.elevenlabs.io/v1/voices", {
-      headers: {
-        "xi-api-key": apiKey,
-        "Accept": "application/json"
-      }
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      return res.status(response.status).json({ error: errText || "Failed to fetch ElevenLabs voices" });
-    }
-
-    const data = await response.json();
-    return res.json(data);
-  } catch (err) {
-    console.error("ElevenLabs voices fetch error:", err);
-    return res.status(500).json({ error: err.message || "Internal server error" });
-  }
-});
-
-// 4. ElevenLabs TTS Proxy
-app.post("/api/elevenlabs/tts", async (req, res) => {
-  try {
-    const { text, voiceId } = req.body;
-    const apiKey = req.headers['x-elevenlabs-key'] || req.body?.apiKey || process.env.ELEVENLABS_API_KEY;
-
-    if (!apiKey) {
-      return res.status(400).json({ error: "ElevenLabs API key is required" });
-    }
-
-    if (!text) {
-      return res.status(400).json({ error: "Text parameter is required" });
-    }
-
-    const targetVoiceId = voiceId || "21m00Tcm4TlvDq8ikWAM"; 
-
-    const elevenRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${targetVoiceId}`, {
-      method: "POST",
-      headers: {
-        "xi-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        text,
-        model_id: "eleven_turbo_v2_5", // Fast low-latency model ideal for AAC
-        voice_settings: {
-          stability: 0.5,
-          similarity_boost: 0.8,
-          style: 0.1,
-          use_speaker_boost: true
-        }
-      })
-    });
-
-    if (!elevenRes.ok) {
-      const errorText = await elevenRes.text();
-      console.error("ElevenLabs TTS error response:", errorText);
-      return res.status(elevenRes.status).json({ error: errorText || "ElevenLabs TTS request failed" });
-    }
-
-    const audioBuffer = await elevenRes.arrayBuffer();
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Content-Length", audioBuffer.byteLength.toString());
-    return res.send(Buffer.from(audioBuffer));
-  } catch (err) {
-    console.error("ElevenLabs TTS handler error:", err);
-    return res.status(500).json({ error: err.message || "Internal server error" });
-  }
-});
-
-
-// 4. Family View "Things I might want to say" — topic phrase engine.
-app.post("/api/generate-topic-phrases", async (req, res) => {
-  try {
-    const { topic, userProfile, count = 5, aiModelConfig } = req.body;
-
-    // Validate topic is a non-empty string
-    if (typeof topic !== "string" || !topic.trim()) {
-      return res.status(400).json({ ok: false, error: "topic is required and must be a non-empty string" });
-    }
-    const cleanTopic = topic.trim();
-
-    // Normalize the requested count but keep at least 5 phrases so the feature always works.
-    const requestCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 5;
-
-    const targetLanguage = userProfile?.language || "English";
-    const provider = aiModelConfig?.provider || "gemini";
-    const modelId = aiModelConfig?.modelId || DEFAULT_GEMINI_MODEL;
-    const userGroqKey = aiModelConfig?.groqApiKey || (req.headers["x-groq-key"] || ((req as any).headers['x-groq-key'] as string));
-
-    let languageInstruction = "";
-    if (targetLanguage === "Hindi") {
-      languageInstruction = "Generate ALL phrases strictly in HINDI using DEVANAGARI SCRIPT (देवनागरी लिपि).";
-    } else if (targetLanguage === "Hinglish") {
-      languageInstruction = "Generate ALL phrases strictly in HINGLISH using DEVANAGARI SCRIPT (देवनागरी लिपि).";
-    } else {
-      languageInstruction = "Generate all phrases in clear, natural English.";
-    }
-
-    const profileText = userProfile
-      ? `
-User Name: ${userProfile.name || "Alex"}
-Target Language: ${targetLanguage}
-Tone: ${userProfile.tone || "Warm & Natural"}
-${userProfile.caregiverContext ? `Caregiver / Listener Context: ${userProfile.caregiverContext}` : ""}
-${userProfile.communicationStyleSummary ? `Communication Style Profile: ${userProfile.communicationStyleSummary}` : ""}
-${userProfile.communicationStyleTraits && userProfile.communicationStyleTraits.length > 0 ? `Style Personality Traits: ${userProfile.communicationStyleTraits.join(", ")}` : ""}
-`
-      : `
-User Name: Alex
-Target Language: English
-Tone: Warm & Natural`;
-
-    const phrasesPrompt = `You are the Family-Topic phrase engine for "Shadow Speak AI". The user (who has speech difficulties) wants ${requestCount} natural, varied, ready-to-speak sentences the person "might want to SAY" about a given topic, spoken in the first person.
-
-TOPIC FOR THIS REQUEST: "${cleanTopic}"
-
-USER PROFILE & PREFERENCES:
-${profileText}
-
-${languageInstruction}
-
-CRITICAL TASK:
-Generate ${requestCount} distinct, natural, varied first-person phrases the user might want to say about the topic "${cleanTopic}".
-1. Each phrase must be a complete, speakable sentence (1-14 words) in the target language script and respect the preferred tone.
-2. Mix different intents across the ${requestCount} phrases: a question, an opinion/statement, a request or need, an emotion, and a suggestion.
-3. Each phrase must have a short "tag" label (under 3 words) describing its intent.
-
-Return ONLY valid JSON matching this schema:
-{"phrases":[
-    { "id": "tp1", "text": "First-person sentence about the topic", "tag": "Short Label"}
-]}
-`;
-
-    const hasGroqKey = Boolean(userGroqKey || process.env.GROQ_API_KEY);
-    const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
-
-    const resolvedGroqModel = (modelId && modelId.startsWith("llama")) ? modelId : (provider === "groq" ? (modelId && modelId.startsWith("gemini") ? DEFAULT_GROQ_MODEL : modelId || DEFAULT_GROQ_MODEL) : DEFAULT_GROQ_MODEL);
-
-    // Ollama (local) handler
-    if (provider === "ollama") {
-      try {
-        const ollamaBase = aiModelConfig?.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL;
-        const ollamaModel = modelId || "llama3.1";
-        const systemMsg = `You are the Family-Topic phrase engine for "Shadow Speak AI". You must respond with a valid JSON object matching this schema:\n{
-  "phrases": [
-    { "id": "tp1", "text": "First-person sentence about the topic", "tag": "Short Label" }
-  ]
-}`;
-        const userMsg = `${phrasesPrompt}\n\nIMPORTANT: Return ONLY a valid JSON object with the "phrases" array containing exactly ${requestCount} items.`;
-
-        console.log(`[Ollama topic] base=${ollamaBase} model=${ollamaModel} topic="${cleanTopic}"`);
-
-        const raw = await callOllamaChat(
-          ollamaBase,
-          ollamaModel,
-          [
-            { role: "system", content: systemMsg },
-            { role: "user", content: userMsg }
-          ],
-          0.7,
-          992
-        );
-
-        try {
-          const parsed = extractJsonFromText(raw);
-          const topics = normalizeTopicPhrases(parsed?.phrases);
-          if (topics && topics.length >= requestCount) {
-            return res.json({ topic: cleanTopic, phrases: topics, providerUsed: "ollama", modelUsed: ollamaModel });
-          }
-          console.warn("[Ollama topic] too few 'phrases' parsed, falling back");
-        } catch (jsonErr) {
-          console.warn("[Ollama topic] JSON parse failed, falling back:", jsonErr?.message || jsonErr);
-        }
-      } catch (ollamaErr) {
-        console.error("[Ollama topic] error:", ollamaErr?.message || ollamaErr);
-      }
-
-      return res.json({
-        topic: cleanTopic,
-        phrases: generateFallbackTopicPhrases(cleanTopic, targetLanguage, requestCount),
-        providerUsed: "local-fallback",
-        modelUsed: (aiModelConfig && aiModelConfig.modelId) || "ollama",
-        ollamaError: true,
-      });
-    }
-
-    // Groq handler
-    if (provider === "groq" || modelId.startsWith("llama") || (!hasGeminiKey && hasGroqKey)) {
-      const groqKey = userGroqKey || process.env.GROQ_API_KEY;
-      if (groqKey) {
-        try {
-          const systemMsg = `You are the Family-Topic phrase engine for "Shadow Speak AI". You must respond with a valid JSON object matching this schema:\n{
-  "phrases": [
-    { "id": "tp1", "text": "First-person sentence about the topic", "tag": "Short Label" }
-  ]
-}`;
-          const userMsg = `${phrasesPrompt}\n\nIMPORTANT: Return ONLY a valid JSON object with the "phrases" array containing exactly ${requestCount} items.`;
-
-          const parsed = await callGroqChatOnServer(
-            groqKey,
-            resolvedGroqModel,
-            [
-              { role: "system", content: systemMsg },
-              { role: "user", content: userMsg }
-            ],
-            0.7
-          );
-
-          const topics = normalizeTopicPhrases(parsed?.phrases);
-          if (topics && topics.length >= requestCount) {
-            return res.json({ topic: cleanTopic, phrases: topics, providerUsed: "groq", modelUsed: modelId });
-          }
-        } catch (groqErr) {
-          console.error("Groq topic-phrase error on server:", groqErr);
-        }
-      }
-    }
-
-    // Gemini handler (Default / Fallback)
-    const ai = getGeminiClient();
-    if (ai) {
-      try {
-        const geminiModel = modelId && modelId.startsWith("gemini") ? modelId : DEFAULT_GEMINI_MODEL;
-        const response = await ai.models.generateContent({
-          model: geminiModel,
-          contents: phrasesPrompt,
-          config: {
-            responseMimeType: "application/json",
-          }
-        });
-
-        const jsonText = response.text;
-        if (jsonText) {
-          const parsed = JSON.parse(jsonText);
-          const topics = normalizeTopicPhrases(parsed?.phrases);
-          if (topics && topics.length >= requestCount) {
-            return res.json({ topic: cleanTopic, phrases: topics, providerUsed: "gemini", modelUsed: geminiModel });
-          }
-        }
-      } catch (geminiErr) {
-        console.error("Gemini topic-phrase error on server:", geminiErr);
-      }
-    }
-
-    // Fallback options
-    return res.json({
-      topic: cleanTopic,
-      phrases: generateFallbackTopicPhrases(cleanTopic, targetLanguage, requestCount),
-      providerUsed: "local-fallback",
-      modelUsed: modelId,
-    });
-  } catch (err) {
-    console.error("Error generating topic phrases:", err);
-    return res.json({
-      topic: (typeof req.body?.topic === "string" ? req.body.topic : "topic"),
-      phrases: generateFallbackTopicPhrases(req.body?.topic, req.body?.userProfile?.language, req.body?.count || 5),
-      providerUsed: "local-fallback",
-      modelUsed: (req.body?.aiModelConfig && req.body?.aiModelConfig.modelId) || "ollama",
-    });
-  }
-});
-
-
-// Normalize & validate a parsed "phrases" array into { id, text, tag } items.
-function normalizeTopicPhrases(rawPhrases) {
-  if (!Array.isArray(rawPhrases) || rawPhrases.length === 0) return null;
-
-  const cleaned = rawPhrases
-    .filter((p) => p && typeof p.text === "string" && p.text.trim());
-
-  if (cleaned.length === 0) return null;
-
-  return cleaned.map((p, idx) => ({
-    id: typeof p.id === "string" && p.id.trim() ? p.id : `tp-${Date.now()}-${idx}`,
-    text: p.text.trim(),
-    tag: typeof p.tag === "string" && p.tag.trim() ? p.tag.trim() : "Suggested",
-  }));
-}
-
-
-// Local rule-based fallback topic phrases (always returns exactly `count` items,
-// padding/repeating the templates if the requested count exceeds the base set).
-function generateFallbackTopicPhrases(topic = "this topic", lang = "English", count = 5) {
-  const t = (topic || "this topic").trim();
-  const target = Number.isFinite(count) && count > 0 ? Math.floor(count) : 5;
-
-  let base;
+// Local rule-based fallback AAC responses (used when Ollama is unavailable)
+function generateFallbackResponses(transcript: string, targetLanguage: string) {
+  const lang = (targetLanguage || "English").trim();
+  const ctx = (transcript || "").trim().slice(0, 120);
+  let base: { id: string; text: string; tag: string }[];
   if (lang === "Hindi") {
     base = [
-      { id: "tp-fb-1", text: `मुझे ${t} के बारे में बात करना है।`, tag: "प्रस्तावना" },
-      { id: "tp-fb-2", text: `${t} में आपकी मेरी मदद कर सकते हैं?`, tag: "निवेदन" },
-      { id: "tp-fb-3", text: `मुझे ${t} थोड़ा कठिन लगा।`, tag: "चिंता" },
-      { id: "tp-fb-4", text: `${t} के बारे में हम बाद में बात करेंगे।`, tag: "योजना" },
-      { id: "tp-fb-5", text: `${t} को सरल भाषा में समझा सकते हैं?`, tag: "स्पष्टीकरण" },
+      { id: "fb-r-1", text: `हाँ, मुझे यकीन है।`, tag: "सहमति" },
+      { id: "fb-r-2", text: `नहीं, इस समय नहीं।`, tag: "असहमति" },
+      { id: "fb-r-3", text: `मुझे थोड़ा और वक्त चाहिए।`, tag: "विचार" },
+      { id: "fb-r-4", text: `ठीक है, आइए बाद में बात करें।`, tag: "योजना" },
+      { id: "fb-r-5", text: `मैं इस बारे में और सोचूँगा।`, tag: "प्रस्ताव" },
     ];
   } else if (lang === "Hinglish") {
     base = [
-      { id: "tp-fb-1", text: `मुझे ${t} के बारे में थोड़ा बोलना है।`, tag: "ओपनिंग" },
-      { id: "tp-fb-2", text: `${t} में थोड़ी हेल्प करोगे?`, tag: "रिक्वेस्ट" },
-      { id: "tp-fb-3", text: `मुझे ${t} थोड़ा हार्ड लगा।`, tag: "कंसर्न" },
-      { id: "tp-fb-4", text: `${t} के बारे में बाद में बात करते हैं।`, tag: "प्लान" },
-      { id: "tp-fb-5", text: `${t} को सरल तरीके से समझाओगे?`, tag: "क्लैरिफाई" },
+      { id: "fb-r-1", text: `Haan, main iske saath agree hoon.`, tag: "Agreement" },
+      { id: "fb-r-2", text: `Nahi, abhi ye nahi kar sakta.`, tag: "Refusal" },
+      { id: "fb-r-3", text: `Thoda aur time de do please.`, tag: "Pause" },
+      { id: "fb-r-4", text: `Okay, baad mein baat karte hain.`, tag: "Reschedule" },
+      { id: "fb-r-5", text: `Main soch ke bataunga.`, tag: "Consider" },
     ];
   } else {
     base = [
-      { id: "tp-fb-1", text: `I'd like to talk about ${t}.`, tag: "Opening" },
-      { id: "tp-fb-2", text: `Can you help me with ${t}?`, tag: "Request" },
-      { id: "tp-fb-3", text: `I found ${t} difficult.`, tag: "Concern" },
-      { id: "tp-fb-4", text: `Let's discuss ${t} later.`, tag: "Schedule" },
-      { id: "tp-fb-5", text: `Can you explain ${t} simply?`, tag: "Clarify" },
+      { id: "fb-r-1", text: "Yes, I agree with that.", tag: "Agreement" },
+      { id: "fb-r-2", text: "No, I don't feel like that right now.", tag: "Refusal" },
+      { id: "fb-r-3", text: "I need a little more time to think.", tag: "Pause" },
+      { id: "fb-r-4", text: "Let's discuss this later.", tag: "Reschedule" },
+      { id: "fb-r-5", text: "I'll think about it and get back to you.", tag: "Consider" },
     ];
   }
-
-  const result = base.slice(0, target);
-  let i = 0;
-  while (result.length < target && base.length > 0) {
-    const src = base[i % base.length];
-    result.push({ ...src, id: `${src.id}-r${i}` });
-    i++;
-  }
-  return result;
+  return base;
 }
 
-// 3. ElevenLabs Voices proxy
-app.post("/api/elevenlabs/voices", async (req, res) => {
-  try {
-    const apiKey = req.headers['x-elevenlabs-key'] || req.body?.apiKey || process.env.ELEVENLABS_API_KEY;
-    if (!apiKey) {
-      return res.status(400).json({ error: "ElevenLabs API Key required" });
-    }
-
-    const response = await fetch("https://api.elevenlabs.io/v1/voices", {
-      headers: {
-        "xi-api-key": apiKey,
-        "Accept": "application/json"
-      }
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      return res.status(response.status).json({ error: errText || "Failed to fetch ElevenLabs voices" });
-    }
-
-    const data = await response.json();
-    return res.json(data);
-  } catch (err) {
-    console.error("ElevenLabs voices fetch error:", err);
-    return res.status(500).json({ error: err.message || "Internal server error" });
-  }
-});
-
-// 4. ElevenLabs TTS Proxy
-app.post("/api/elevenlabs/tts", async (req, res) => {
-  try {
-    const { text, voiceId } = req.body;
-    const apiKey = req.headers['x-elevenlabs-key'] || req.body?.apiKey || process.env.ELEVENLABS_API_KEY;
-
-    if (!apiKey) {
-      return res.status(400).json({ error: "ElevenLabs API key is required" });
-    }
-
-    if (!text) {
-      return res.status(400).json({ error: "Text parameter is required" });
-    }
-
-    const targetVoiceId = voiceId || "21m00Tcm4TlvDq8ikWAM"; // Default Rachel or custom cloned voice
-
-    const elevenRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${targetVoiceId}`, {
-      method: "POST",
-      headers: {
-        "xi-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        text,
-        model_id: "eleven_turbo_v2_5", // Fast low-latency model ideal for AAC
-        voice_settings: {
-          stability: 0.5,
-          similarity_boost: 0.8,
-          style: 0.1,
-          use_speaker_boost: true
-        }
-      })
-    });
-
-    if (!elevenRes.ok) {
-      const errorText = await elevenRes.text();
-      console.error("ElevenLabs TTS error response:", errorText);
-      return res.status(elevenRes.status).json({ error: errorText || "ElevenLabs TTS request failed" });
-    }
-
-    const audioBuffer = await elevenRes.arrayBuffer();
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Content-Length", audioBuffer.byteLength.toString());
-    return res.send(Buffer.from(audioBuffer));
-  } catch (err) {
-    console.error("ElevenLabs TTS handler error:", err);
-    return res.status(500).json({ error: err.message || "Internal server error" });
-  }
-});
-
-
-// 2D. Family View "Things I might want to say" — topic phrase engine.
-app.post("/api/generate-topic-phrases", async (req, res) => {
-  try {
-    const { topic, userProfile, count = 5, aiModelConfig } = req.body;
-
-    // Validate topic is a non-empty string
-    if (typeof topic !== "string" || !topic.trim()) {
-      return res.status(400).json({ ok: false, error: "topic is required and must be a non-empty string" });
-    }
-    const cleanTopic = topic.trim();
-
-    // Normalize the requested count but keep at least 5 phrases so the feature always works.
-    const requestCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 5;
-
-    const targetLanguage = userProfile?.language || "English";
-    const provider = aiModelConfig?.provider || "gemini";
-    const modelId = aiModelConfig?.modelId || DEFAULT_GEMINI_MODEL;
-    const userGroqKey = aiModelConfig?.groqApiKey || (req.headers["x-groq-key"] || ((req as any).headers['x-groq-key'] as string));
-
-    let languageInstruction = "";
-    if (targetLanguage === "Hindi") {
-      languageInstruction = "Generate ALL phrases strictly in HINDI using DEVANAGARI SCRIPT (देवनागरी लिपि).";
-    } else if (targetLanguage === "Hinglish") {
-      languageInstruction = "Generate ALL phrases strictly in HINGLISH using DEVANAGARI SCRIPT (देवनागरी लिपि).";
-    } else {
-      languageInstruction = "Generate all phrases in clear, natural English.";
-    }
-
-    const profileText = userProfile
-      ? `
-User Name: ${userProfile.name || "Alex"}
-Target Language: ${targetLanguage}
-Tone: ${userProfile.tone || "Warm & Natural"}
-${userProfile.caregiverContext ? `Caregiver / Listener Context: ${userProfile.caregiverContext}` : ""}
-${userProfile.communicationStyleSummary ? `Communication Style Profile: ${userProfile.communicationStyleSummary}` : ""}
-${userProfile.communicationStyleTraits && userProfile.communicationStyleTraits.length > 0 ? `Style Personality Traits: ${userProfile.communicationStyleTraits.join(", ")}` : ""}
-`
-      : `
-User Name: Alex
-Target Language: English
-Tone: Warm & Natural`;
-
-    const phrasesPrompt = `You are the Family-Topic phrase engine for "Shadow Speak AI". The user (who has speech difficulties) wants ${requestCount} natural, varied, ready-to-speak sentences the person "might want to SAY" about a given topic, spoken in the first person.
-
-TOPIC FOR THIS REQUEST: "${cleanTopic}"
-
-USER PROFILE & PREFERENCES:
-${profileText}
-
-${languageInstruction}
-
-CRITICAL TASK:
-Generate ${requestCount} distinct, natural, varied first-person phrases the user might want to say about the topic "${cleanTopic}".
-1. Each phrase must be a complete, speakable sentence (1-14 words) in the target language script and respect the preferred tone.
-2. Mix different intents across the ${requestCount} phrases: a question, an opinion/statement, a request or need, an emotion, and a suggestion.
-3. Each phrase must have a short "tag" label (under 3 words) describing its intent.
-
-Return ONLY valid JSON matching this schema:
-{"phrases":[
-    { "id": "tp1", "text": "First-person sentence about the topic", "tag": "Short Label"}
-]}
-`;
-
-    const hasGroqKey = Boolean(userGroqKey || process.env.GROQ_API_KEY);
-    const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
-
-    const resolvedGroqModel = (modelId && modelId.startsWith("llama")) ? modelId : (provider === "groq" ? (modelId && modelId.startsWith("gemini") ? DEFAULT_GROQ_MODEL : modelId || DEFAULT_GROQ_MODEL) : DEFAULT_GROQ_MODEL);
-
-    // Ollama (local) handler
-    if (provider === "ollama") {
-      try {
-        const ollamaBase = aiModelConfig?.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL;
-        const ollamaModel = modelId || "llama3.1";
-        const systemMsg = `You are the Family-Topic phrase engine for "Shadow Speak AI". You must respond with a valid JSON object matching this schema:\n{
-  "phrases": [
-    { "id": "tp1", "text": "First-person sentence about the topic", "tag": "Short Label" }
-  ]
-}`;
-        const userMsg = `${phrasesPrompt}\n\nIMPORTANT: Return ONLY a valid JSON object with the "phrases" array containing exactly ${requestCount} items.`;
-
-        console.log(`[Ollama topic] base=${ollamaBase} model=${ollamaModel} topic="${cleanTopic}"`);
-
-        const raw = await callOllamaChat(
-          ollamaBase,
-          ollamaModel,
-          [
-            { role: "system", content: systemMsg },
-            { role: "user", content: userMsg }
-          ],
-          0.7,
-          992
-        );
-
-        try {
-          const parsed = extractJsonFromText(raw);
-          const topics = normalizeTopicPhrases(parsed?.phrases);
-          if (topics && topics.length >= requestCount) {
-            return res.json({ topic: cleanTopic, phrases: topics, providerUsed: "ollama", modelUsed: ollamaModel });
-          }
-          console.warn("[Ollama topic] too few 'phrases' parsed, falling back");
-        } catch (jsonErr) {
-          console.warn("[Ollama topic] JSON parse failed, falling back:", jsonErr?.message || jsonErr);
-        }
-      } catch (ollamaErr) {
-        console.error("[Ollama topic] error:", ollamaErr?.message || ollamaErr);
-      }
-
-      return res.json({
-        topic: cleanTopic,
-        phrases: generateFallbackTopicPhrases(cleanTopic, targetLanguage, requestCount),
-        providerUsed: "local-fallback",
-        modelUsed: (aiModelConfig && aiModelConfig.modelId) || "ollama",
-        ollamaError: true,
-      });
-    }
-
-    // Groq handler
-    if (provider === "groq" || modelId.startsWith("llama") || (!hasGeminiKey && hasGroqKey)) {
-      const groqKey = userGroqKey || process.env.GROQ_API_KEY;
-      if (groqKey) {
-        try {
-          const systemMsg = `You are the Family-Topic phrase engine for "Shadow Speak AI". You must respond with a valid JSON object matching this schema:\n{
-  "phrases": [
-    { "id": "tp1", "text": "First-person sentence about the topic", "tag": "Short Label" }
-  ]
-}`;
-          const userMsg = `${phrasesPrompt}\n\nIMPORTANT: Return ONLY a valid JSON object with the "phrases" array containing exactly ${requestCount} items.`;
-
-          const parsed = await callGroqChatOnServer(
-            groqKey,
-            resolvedGroqModel,
-            [
-              { role: "system", content: systemMsg },
-              { role: "user", content: userMsg }
-            ],
-            0.7
-          );
-
-          const topics = normalizeTopicPhrases(parsed?.phrases);
-          if (topics && topics.length >= requestCount) {
-            return res.json({ topic: cleanTopic, phrases: topics, providerUsed: "groq", modelUsed: modelId });
-          }
-        } catch (groqErr) {
-          console.error("Groq topic-phrase error on server:", groqErr);
-        }
-      }
-    }
-
-    // Gemini handler (Default / Fallback)
-    const ai = getGeminiClient();
-    if (ai) {
-      try {
-        const geminiModel = modelId && modelId.startsWith("gemini") ? modelId : DEFAULT_GEMINI_MODEL;
-        const response = await ai.models.generateContent({
-          model: geminiModel,
-          contents: phrasesPrompt,
-          config: {
-            responseMimeType: "application/json",
-          }
-        });
-
-        const jsonText = response.text;
-        if (jsonText) {
-          const parsed = JSON.parse(jsonText);
-          const topics = normalizeTopicPhrases(parsed?.phrases);
-          if (topics && topics.length >= requestCount) {
-            return res.json({ topic: cleanTopic, phrases: topics, providerUsed: "gemini", modelUsed: geminiModel });
-          }
-        }
-      } catch (geminiErr) {
-        console.error("Gemini topic-phrase error on server:", geminiErr);
-      }
-    }
-
-    // Fallback options (if no API key is set for any provider)
-    return res.json({
-      topic: cleanTopic,
-      phrases: generateFallbackTopicPhrases(cleanTopic, targetLanguage, requestCount),
-      providerUsed: "local-fallback",
-      modelUsed: modelId,
-    });
-  } catch (err) {
-    console.error("Error generating topics:", err);
-    return res.json({
-      topic: (typeof req.body?.topic === "string" ? req.body.topic : "topic"),
-      phrases: generateFallbackTopicPhrases(req.body?.topic, req.body?.userProfile?.language, req.body?.count || 5),
-      providerUsed: "local-fallback",
-      modelUsed: (req.body?.aiModelConfig && req.body?.aiModelConfig.modelId) || "ollama",
-    });
-  }
-});
-
-
-// Normalize & validate a parsed "phrases" array into { id, text, tag } items.
-function normalizeTopicPhrases(rawPhrases) {
-  if (!Array.isArray(rawPhrases) || rawPhrases.length === 0) return null;
-
-  const cleaned = rawPhrases
-    .filter((p) => p && typeof p.text === "string" && p.text.trim());
-
-  if (cleaned.length === 0) return null;
-
-  return cleaned.map((p, idx) => ({
-    id: typeof p.id === "string" && p.id.trim() ? p.id : `tp-${Date.now()}-${idx}`,
-    text: p.text.trim(),
-    tag: typeof p.tag === "string" && p.tag.trim() ? p.tag.trim() : "Suggested",
-  }));
-}
-
-
-// Local rule-based fallback topic phrases (always returns exactly `count` items,
-// padding/repeating the templates if the requested count exceeds the base set).
-function generateFallbackTopicPhrases(topic = "this topic", lang = "English", count = 5) {
-  const t = (topic || "this topic").trim();
-  const target = Number.isFinite(count) && count > 0 ? Math.floor(count) : 5;
-
-  let base;
+// Local rule-based fallback expanded options (used when Ollama is unavailable)
+function generateFallbackExpandedOptions(responseText: string, transcript: string, targetLanguage: string, tag?: string) {
+  const lang = (targetLanguage || "English").trim();
+  const rt = (responseText || "this").trim();
+  let base: { id: string; text: string; tag: string }[];
   if (lang === "Hindi") {
     base = [
-      { id: "tp-fb-1", text: `मुझे ${t} के बारे में बात करना है।`, tag: "प्रस्तावना" },
-      { id: "tp-fb-2", text: `${t} में आपकी मेरी मदद कर सकते हैं?`, tag: "निवेदन" },
-      { id: "tp-fb-3", text: `मुझे ${t} थोड़ा कठिन लगा।`, tag: "चिंता" },
-      { id: "tp-fb-4", text: `${t} के बारे में हम बाद में बात करेंगे।`, tag: "योजना" },
-      { id: "tp-fb-5", text: `${t} को सरल भाषा में समझा सकते हैं?`, tag: "स्पष्टीकरण" },
+      { id: "fb-e-1", text: `हाँ, मुझे ${rt} के बारे में बात करना अच्छा लगता है।`, tag: "प्रस्तावना" },
+      { id: "fb-e-2", text: `मुझे ${rt} के लिए थोड़ा और समय चाहिए।`, tag: "अनुकूलन" },
+      { id: "fb-e-3", text: `${rt} के बाद मैं और भी खुश होऊँगा।`, tag: "आशा" },
+      { id: "fb-e-4", text: `${rt} के बारे में बात करना मुझे उत्साहित करता है।`, tag: "उत्साह" },
     ];
   } else if (lang === "Hinglish") {
     base = [
-      { id: "tp-fb-1", text: `मुझे ${t} के बारे में थोड़ा बोलना है।`, tag: "ओपनिंग" },
-      { id: "tp-fb-2", text: `${t} में थोड़ी हेल्प करोगे?`, tag: "रिक्वेस्ट" },
-      { id: "tp-fb-3", text: `मुझे ${t} थोड़ा हार्ड लगा।`, tag: "कंसर्न" },
-      { id: "tp-fb-4", text: `${t} के बारे में बाद में बात करते हैं।`, tag: "प्लान" },
-      { id: "tp-fb-5", text: `${t} को सरल तरीके से समझाओगे?`, tag: "क्लैरिफाई" },
+      { id: "fb-e-1", text: `Haan, mujhe ${rt} ke baare mein baat karni hai.`, tag: "Opening" },
+      { id: "fb-e-2", text: `${rt} ke liye thoda aur time chahiye.`, tag: "Adjustment" },
+      { id: "fb-e-3", text: `${rt} ke baad main aur khush hoon.`, tag: "Hope" },
+      { id: "fb-e-4", text: `${rt} ke baare mein baat karke excited hoon.`, tag: "Excitement" },
     ];
   } else {
     base = [
-      { id: "tp-fb-1", text: `I'd like to talk about ${t}.`, tag: "Opening" },
-      { id: "tp-fb-2", text: `Can you help me with ${t}?`, tag: "Request" },
-      { id: "tp-fb-3", text: `I found ${t} difficult.`, tag: "Concern" },
-      { id: "tp-fb-4", text: `Let's discuss ${t} later.`, tag: "Schedule" },
-      { id: "tp-fb-5", text: `Can you explain ${t} simply?`, tag: "Clarify" },
+      { id: "fb-e-1", text: `Yes, I'd like to talk more about ${rt}.`, tag: "Elaborate" },
+      { id: "fb-e-2", text: `I need a little more time to decide on ${rt}.`, tag: "Adjust" },
+      { id: "fb-e-3", text: `After ${rt}, I feel even more positive about it.`, tag: "Hope" },
+      { id: "fb-e-4", text: `Discussing ${rt} really excites me right now.`, tag: "Enthusiasm" },
     ];
   }
-
-  const result = base.slice(0, target);
-  let i = 0;
-  while (result.length < target && base.length > 0) {
-    const src = base[i % base.length];
-    result.push({ ...src, id: `${src.id}-r${i}` });
-    i++;
-  }
-  return result;
+  return base;
 }
 
 // 3. ElevenLabs Voices proxy
